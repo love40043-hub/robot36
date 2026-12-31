@@ -114,6 +114,8 @@ public class MainActivity extends AppCompatActivity {
 	private boolean autoSave;
 	private boolean showSpectrogram;
 	private boolean playbackCapture;
+	private boolean playbackCapturePreferred;
+	private boolean captureRequestPending;
 	private boolean recordCapturing;
 	private long fileFramesQueued;
 	private boolean turboRequested;
@@ -469,6 +471,7 @@ public class MainActivity extends AppCompatActivity {
 		closeAudioFile();
 		fileReader = reader;
 		audioTrack = track;
+		setPlaybackCapturePreferred(false);
 		if (playbackCapture)
 			stopCapture();
 		if (audioRecord != null)
@@ -568,6 +571,7 @@ public class MainActivity extends AppCompatActivity {
 
 	private final ActivityResultLauncher<Intent> capturePermission = registerForActivityResult(
 			new ActivityResultContracts.StartActivityForResult(), result -> {
+				captureRequestPending = false;
 				if (result.getResultCode() == RESULT_OK && result.getData() != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
 					startCapture(result.getResultCode(), result.getData());
 				else
@@ -575,10 +579,22 @@ public class MainActivity extends AppCompatActivity {
 			});
 
 	private void requestPlaybackCapture() {
-		if (playbackCapture || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
+		if (playbackCapture || captureRequestPending || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
 			return;
 		MediaProjectionManager manager = getSystemService(MediaProjectionManager.class);
+		captureRequestPending = true;
 		capturePermission.launch(manager.createScreenCaptureIntent());
+	}
+
+	// Restores the saved Playback Capture source on startup. Android still asks for permission every session.
+	private void restorePlaybackCapture() {
+		if (!playbackCapturePreferred || playbackCapture || captureRequestPending)
+			return;
+		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
+			return;
+		if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+			return;
+		requestPlaybackCapture();
 	}
 
 	@RequiresApi(api = Build.VERSION_CODES.Q)
@@ -679,6 +695,8 @@ public class MainActivity extends AppCompatActivity {
 	}
 
 	private void setAudioSource(int newAudioSource) {
+		// Choosing another source replaces the saved Playback Capture preference.
+		setPlaybackCapturePreferred(false);
 		if (audioSource == newAudioSource && !playbackCapture && fileReader == null)
 			return;
 		audioSource = newAudioSource;
@@ -689,6 +707,13 @@ public class MainActivity extends AppCompatActivity {
 			updateAudioSourceMenu();
 			initAudioRecord();
 		}
+	}
+
+	private void setPlaybackCapturePreferred(boolean preferred) {
+		if (playbackCapturePreferred == preferred)
+			return;
+		playbackCapturePreferred = preferred;
+		storeSettings();
 	}
 
 	private void setAudioFormat(int newAudioFormat) {
@@ -806,9 +831,14 @@ public class MainActivity extends AppCompatActivity {
 		super.onRequestPermissionsResult(requestCode, permissions, grantResults);
 		if (requestCode != permissionID)
 			return;
+		boolean recordPermissionGranted = false;
 		for (int i = 0; i < permissions.length; ++i)
-			if (permissions[i].equals(Manifest.permission.RECORD_AUDIO) && grantResults[i] == PackageManager.PERMISSION_GRANTED)
+			if (permissions[i].equals(Manifest.permission.RECORD_AUDIO) && grantResults[i] == PackageManager.PERMISSION_GRANTED) {
+				recordPermissionGranted = true;
 				initAudioRecord();
+			}
+		if (recordPermissionGranted)
+			restorePlaybackCapture();
 	}
 
 	@Override
@@ -820,6 +850,7 @@ public class MainActivity extends AppCompatActivity {
 		state.putInt("audioFormat", audioFormat);
 		state.putBoolean("autoSave", autoSave);
 		state.putBoolean("showSpectrogram", showSpectrogram);
+		state.putBoolean("playbackCapturePreferred", playbackCapturePreferred);
 		state.putString("language", language);
 		super.onSaveInstanceState(state);
 	}
@@ -834,6 +865,7 @@ public class MainActivity extends AppCompatActivity {
 		edit.putInt("audioFormat", audioFormat);
 		edit.putBoolean("autoSave", autoSave);
 		edit.putBoolean("showSpectrogram", showSpectrogram);
+		edit.putBoolean("playbackCapturePreferred", playbackCapturePreferred);
 		edit.putString("language", language);
 		edit.apply();
 	}
@@ -856,6 +888,7 @@ public class MainActivity extends AppCompatActivity {
 			audioFormat = pref.getInt("audioFormat", defaultAudioFormat);
 			autoSave = pref.getBoolean("autoSave", defaultAutoSave);
 			showSpectrogram = pref.getBoolean("showSpectrogram", defaultShowSpectrogram);
+			playbackCapturePreferred = pref.getBoolean("playbackCapturePreferred", false);
 			language = pref.getString("language", defaultLanguage);
 		} else {
 			AppCompatDelegate.setDefaultNightMode(state.getInt("nightMode", AppCompatDelegate.getDefaultNightMode()));
@@ -865,6 +898,7 @@ public class MainActivity extends AppCompatActivity {
 			audioFormat = state.getInt("audioFormat", defaultAudioFormat);
 			autoSave = state.getBoolean("autoSave", defaultAutoSave);
 			showSpectrogram = state.getBoolean("showSpectrogram", defaultShowSpectrogram);
+			playbackCapturePreferred = state.getBoolean("playbackCapturePreferred", false);
 			language = state.getString("language", defaultLanguage);
 		}
 		super.onCreate(state);
@@ -895,6 +929,8 @@ public class MainActivity extends AppCompatActivity {
 			permissions.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
 		if (!permissions.isEmpty())
 			ActivityCompat.requestPermissions(this, permissions.toArray(new String[0]), permissionID);
+		else
+			restorePlaybackCapture();
 	}
 
 	private void handleInsets() {
@@ -1059,6 +1095,7 @@ public class MainActivity extends AppCompatActivity {
 			return true;
 		}
 		if (id == R.id.action_set_source_playback_capture) {
+			setPlaybackCapturePreferred(true);
 			requestPlaybackCapture();
 			return true;
 		}

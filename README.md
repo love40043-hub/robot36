@@ -11,7 +11,7 @@ Choose where the audio comes from under Audio Settings → Audio Source:
 
 ### Playback Capture
 
-On Android 10 or later, Playback Capture decodes audio played by other apps, for example a web SDR in a browser. Android asks for permission every time, and some apps do not allow their audio to be captured. The sample rate, channel and format settings apply as for the microphone.
+On Android 10 or later, Playback Capture decodes audio played by other apps, for example a web SDR in a browser. Robot36 remembers Playback Capture as the chosen audio source and requests it again on the next start, until another audio source is selected. Android asks for permission every time, and some apps do not allow their audio to be captured. The sample rate, channel and format settings apply as for the microphone.
 
 Decoding continues while other apps are in the foreground. A notification shows that capture is running, as long as notifications are allowed for Robot36. Capture ends when another audio source is chosen, when **Stop audio capture** is tapped in the notification, or when sharing is stopped from Android's controls. Robot36 then returns to the selected microphone source.
 
